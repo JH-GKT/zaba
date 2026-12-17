@@ -1,0 +1,728 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Žába na cestě</title>
+    <!-- Načtení Tailwind CSS pro moderní a responzivní vzhled UI -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Načtení herního fontu Fredoka z Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&display=swap" rel="stylesheet">
+    <!-- Tone.js pro syntetizované zvukové efekty bez externích MP3 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <style>
+        body {
+            font-family: 'Fredoka', sans-serif;
+            background-color: #111827; /* Tmavé pozadí */
+            color: #ffffff;
+            margin: 0;
+            padding: 0;
+            overflow: hidden; /* Zabrání posouvání obrazovky při hraní šipkami */
+            touch-action: none;
+        }
+        canvas {
+            display: block;
+            border-radius: 1rem;
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 10px 10px -5px rgba(0, 0, 0, 0.4);
+            background-color: #1f2937;
+            max-width: 100%;
+            max-height: 100%;
+        }
+        /* Styl pro dotyková tlačítka */
+        .d-pad-btn {
+            background: linear-gradient(145deg, #374151, #1f2937);
+            box-shadow: 0 4px 6px rgba(0,0,0,0.4), inset 0 1px 1px rgba(255,255,255,0.1);
+            border: 1px solid rgba(255,255,255,0.1);
+            transition: transform 0.1s, background 0.1s;
+        }
+        .d-pad-btn:active {
+            transform: scale(0.92);
+            background: linear-gradient(145deg, #10b981, #059669);
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col items-center justify-between p-2 sm:p-4 select-none">
+
+    <!-- Horní informační panel (Skóre, Level, Čas, Životy) -->
+    <header class="w-full max-w-2xl flex flex-wrap items-center justify-between gap-2 bg-gray-800/90 backdrop-blur border border-gray-700 px-4 py-2 rounded-2xl shadow-lg z-10">
+        <div class="flex items-center gap-4">
+            <div>
+                <span class="text-xs text-gray-400 uppercase tracking-wider block">Skóre</span>
+                <span id="scoreDisplay" class="text-xl font-bold text-emerald-400">0</span>
+            </div>
+            <div>
+                <span class="text-xs text-gray-400 uppercase tracking-wider block">Level</span>
+                <span id="levelDisplay" class="text-xl font-bold text-amber-400">1</span>
+            </div>
+        </div>
+
+        <!-- Časomíra -->
+        <div class="flex-1 max-w-[160px] mx-2">
+            <div class="flex justify-between text-xs text-gray-400 mb-1">
+                <span>ČAS</span>
+                <span id="timeText">30s</span>
+            </div>
+            <div class="w-full bg-gray-700 rounded-full h-2.5 overflow-hidden">
+                <div id="timeBar" class="bg-emerald-500 h-2.5 rounded-full transition-all duration-100" style="width: 100%"></div>
+            </div>
+        </div>
+
+        <!-- Životy -->
+        <div class="flex items-center gap-1" id="livesDisplay" aria-label="Životy">
+            <!-- Srdíčka se generují přes JS -->
+        </div>
+    </header>
+
+    <!-- Hlavní herní plocha -->
+    <main class="relative flex-1 w-full max-w-2xl flex items-center justify-center my-2 overflow-hidden">
+        <canvas id="gameCanvas"></canvas>
+
+        <!-- Úvodní / Pausa / Game Over překryv (Overlay) -->
+        <div id="overlay" class="absolute inset-0 bg-gray-900/85 backdrop-blur-sm rounded-2xl flex flex-col items-center justify-center p-6 text-center z-20 transition-opacity duration-300">
+            <div class="text-6xl mb-3 animate-bounce">🐸</div>
+            <h1 id="overlayTitle" class="text-3xl sm:text-4xl font-bold text-white mb-2">Žába na cestě</h1>
+            <p id="overlayDesc" class="text-gray-300 text-sm sm:text-base max-w-md mb-6">
+                Dostaň se z <span class="text-emerald-400 font-semibold">horního okraje</span> až dolů do rybníka. Vyhni se autům, sbírej <span class="text-yellow-400 font-semibold">mouchy (+50 bodů)</span> a hlídej si čas!
+            </p>
+            <div class="flex flex-wrap gap-3 justify-center">
+                <button id="startBtn" class="bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-white font-bold py-3 px-8 rounded-full shadow-lg shadow-emerald-500/30 transform transition hover:scale-105 active:scale-95 text-lg">
+                    Hrát
+                </button>
+                <button id="soundBtn" class="bg-gray-700 hover:bg-gray-600 text-white font-semibold py-3 px-5 rounded-full shadow-lg transition flex items-center gap-2">
+                    <span id="soundIcon">🔊</span> <span class="hidden sm:inline">Zvuk</span>
+                </button>
+            </div>
+            <p class="text-xs text-gray-500 mt-6">Ovládání: Šipky / WASD nebo tlačítka níže</p>
+        </div>
+    </main>
+
+    <!-- Spodní ovládací panel pro mobilní / dotyková zařízení -->
+    <footer class="w-full max-w-2xl flex items-center justify-center pb-1">
+        <div class="grid grid-cols-3 gap-2 w-48 sm:w-56">
+            <div></div>
+            <button id="btnUp" class="d-pad-btn h-12 rounded-xl flex items-center justify-center text-xl font-bold text-white" aria-label="Nahoru">▲</button>
+            <div></div>
+            <button id="btnLeft" class="d-pad-btn h-12 rounded-xl flex items-center justify-center text-xl font-bold text-white" aria-label="Doleva">◄</button>
+            <button id="btnDown" class="d-pad-btn h-12 rounded-xl flex items-center justify-center text-xl font-bold text-white" aria-label="Dolů">▼</button>
+            <button id="btnRight" class="d-pad-btn h-12 rounded-xl flex items-center justify-center text-xl font-bold text-white" aria-label="Doprava">►</button>
+        </div>
+    </footer>
+
+    <script>
+        /**
+         * HRA: Žába na cestě
+         * Hlavní skript řešící herní smyčku, vykreslování na Canvas, kolize,
+         * generování úrovní a zvukové efekty přes Tone.js.
+         */
+
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // UI Elementy
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        const levelDisplay = document.getElementById('levelDisplay');
+        const livesDisplay = document.getElementById('livesDisplay');
+        const timeText = document.getElementById('timeText');
+        const timeBar = document.getElementById('timeBar');
+        const overlay = document.getElementById('overlay');
+        const overlayTitle = document.getElementById('overlayTitle');
+        const overlayDesc = document.getElementById('overlayDesc');
+        const startBtn = document.getElementById('startBtn');
+        const soundBtn = document.getElementById('soundBtn');
+        const soundIcon = document.getElementById('soundIcon');
+
+        // Zvukový systém (Tone.js)
+        let soundEnabled = true;
+        let synth = null;
+        let noiseSynth = null;
+
+        function initAudio() {
+            if (!synth && typeof Tone !== 'undefined') {
+                try {
+                    synth = new Tone.Synth().toDestination();
+                    noiseSynth = new Tone.NoiseSynth({
+                        noise: { type: 'brown' },
+                        envelope: { attack: 0.01, decay: 0.25, sustain: 0 }
+                    }).toDestination();
+                } catch (e) {
+                    console.warn("Audio nelze inicializovat:", e);
+                }
+            }
+        }
+
+        function playSound(type) {
+            if (!soundEnabled || !synth) return;
+            try {
+                if (Tone.context.state !== 'running') {
+                    Tone.context.resume();
+                }
+                const now = Tone.now();
+                switch (type) {
+                    case 'jump':
+                        synth.triggerAttackRelease('C5', '0.08', now);
+                        break;
+                    case 'fly':
+                        synth.triggerAttackRelease('E5', '0.07', now);
+                        synth.triggerAttackRelease('G5', '0.1', now + 0.07);
+                        break;
+                    case 'win':
+                        synth.triggerAttackRelease('C5', '0.1', now);
+                        synth.triggerAttackRelease('E5', '0.1', now + 0.1);
+                        synth.triggerAttackRelease('G5', '0.1', now + 0.2);
+                        synth.triggerAttackRelease('C6', '0.25', now + 0.3);
+                        break;
+                    case 'hit':
+                        noiseSynth.triggerAttackRelease('0.3', now);
+                        synth.triggerAttackRelease('A2', '0.2', now);
+                        break;
+                    case 'gameover':
+                        synth.triggerAttackRelease('G3', '0.2', now);
+                        synth.triggerAttackRelease('E3', '0.2', now + 0.2);
+                        synth.triggerAttackRelease('C3', '0.4', now + 0.4);
+                        break;
+                }
+            } catch (e) {
+                // Ignorujeme případné chyby audia v prohlížeči
+            }
+        }
+
+        soundBtn.addEventListener('click', () => {
+            soundEnabled = !soundEnabled;
+            soundIcon.textContent = soundEnabled ? '🔊' : '🔇';
+        });
+
+        // Konstanty mřížky (Grid)
+        const COLS = 11; // Počet sloupců na šířku
+        const ROWS = 11; // Počet řádků na výšku (0 = start nahoře, ROWS-1 = cíl dole)
+        let tileSize = 48; // Dynamicky se přepočítává při změně velikosti okna
+
+        // Herní stav
+        let gameState = 'menu'; // 'menu', 'playing', 'levelClear', 'gameover'
+        let score = 0;
+        let level = 1;
+        let lives = 3;
+        let maxTime = 30;
+        let timeLeft = 30;
+        let lastTime = 0;
+        let animationFrameId = null;
+
+        // Hráč (Žába)
+        const frog = {
+            col: Math.floor(COLS / 2),
+            row: 0, // Začíná na horním okraji!
+            dir: 'down', // Směr natočení
+            hopAnim: 0 // Animace skoku (0..1)
+        };
+
+        // Řádky (lanes), auta a bonusy
+        let lanes = [];
+        let flies = [];
+        let particles = []; // Částice pro efekt srážky nebo chycení mouchy
+
+        // Barvy vozidel
+        const CAR_COLORS = [
+            { body: '#ef4444', roof: '#fca5a5' }, // Červená
+            { body: '#3b82f6', roof: '#93c5fd' }, // Modrá
+            { body: '#f59e0b', roof: '#fde68a' }, // Oranžová
+            { body: '#a855f7', roof: '#d8b4fe' }, // Fialová
+            { body: '#ec4899', roof: '#f9a8d4' }, // Růžová
+            { body: '#14b8a6', roof: '#5eead4' }  // Tyrkysová
+        ];
+
+        /**
+         * Přepočítá velikost plátna (canvas) tak, aby se vždy vešlo na obrazovku
+         */
+        function resizeCanvas() {
+            const container = canvas.parentElement;
+            const maxWidth = container.clientWidth;
+            const maxHeight = container.clientHeight;
+            tileSize = Math.floor(Math.min(maxWidth / COLS, maxHeight / ROWS));
+            canvas.width = tileSize * COLS;
+            canvas.height = tileSize * ROWS;
+        }
+
+        window.addEventListener('resize', () => {
+            resizeCanvas();
+            draw();
+        });
+
+        /**
+         * Vytvoří úroveň (řádky, silnice, auta a mouchy) podle aktuálního levelu
+         */
+        function setupLevel() {
+            lanes = [];
+            flies = [];
+            maxTime = Math.max(18, 32 - level); // S vyšším levelem mírně méně času
+            timeLeft = maxTime;
+
+            // Vždy bezpečný start nahoře (row 0) a cílový rybník dole (row ROWS-1)
+            for (let r = 0; r < ROWS; r++) {
+                if (r === 0) {
+                    lanes.push({ type: 'start', row: r });
+                } else if (r === ROWS - 1) {
+                    lanes.push({ type: 'goal', row: r });
+                } else if (r === Math.floor(ROWS / 2)) {
+                    // Uprostřed je vždy bezpečnostní ostrůvek z trávy
+                    lanes.push({ type: 'safe', row: r });
+                } else {
+                    // Silnice
+                    const dir = (r % 2 === 0) ? 1 : -1; // Střídání směru jízdy
+                    const baseSpeed = (1.1 + (level * 0.25)) + Math.random() * 0.6;
+                    const isTruckLane = (r === 2 || r === ROWS - 3) && Math.random() > 0.3;
+                    const carWidth = isTruckLane ? 2.1 : (Math.random() > 0.6 ? 1.5 : 1.1);
+                    const count = isTruckLane ? 2 : (level >= 3 ? 3 : 2);
+                    const color = CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)];
+
+                    const cars = [];
+                    const spacing = COLS / count;
+                    for (let i = 0; i < count; i++) {
+                        cars.push({
+                            x: (i * spacing) + Math.random() * 0.8, // Pozice ve sloupcích
+                            width: carWidth,
+                            speed: baseSpeed * dir,
+                            color: isTruckLane ? { body: '#64748b', roof: '#cbd5e1' } : color,
+                            isTruck: isTruckLane
+                        });
+                    }
+                    lanes.push({ type: 'road', row: r, cars });
+                }
+            }
+
+            // Náhodné rozmístění 2–3 much na silnice jako bonus
+            const roadRows = lanes.filter(l => l.type === 'road').map(l => l.row);
+            for (let i = 0; i < 3; i++) {
+                if (roadRows.length === 0) break;
+                const randRow = roadRows[Math.floor(Math.random() * roadRows.length)];
+                const randCol = Math.floor(Math.random() * (COLS - 2)) + 1;
+                flies.push({ col: randCol, row: randRow, collected: false });
+            }
+
+            resetFrog();
+            updateUI();
+        }
+
+        function resetFrog() {
+            frog.col = Math.floor(COLS / 2);
+            frog.row = 0;
+            frog.dir = 'down';
+            frog.hopAnim = 0;
+        }
+
+        /**
+         * Aktualizace UI panelu (Skóre, Level, Srdíčka, Čas)
+         */
+        function updateUI() {
+            scoreDisplay.textContent = score;
+            levelDisplay.textContent = level;
+            livesDisplay.innerHTML = '';
+            for (let i = 0; i < lives; i++) {
+                const heart = document.createElement('span');
+                heart.className = 'text-xl';
+                heart.textContent = '❤️';
+                livesDisplay.appendChild(heart);
+            }
+            const pct = Math.max(0, (timeLeft / maxTime) * 100);
+            timeBar.style.width = `${pct}%`;
+            timeText.textContent = `${Math.ceil(timeLeft)}s`;
+
+            if (pct < 25) {
+                timeBar.classList.remove('bg-emerald-500', 'bg-amber-400');
+                timeBar.classList.add('bg-red-500');
+            } else if (pct < 50) {
+                timeBar.classList.remove('bg-emerald-500', 'bg-red-500');
+                timeBar.classList.add('bg-amber-400');
+            } else {
+                timeBar.classList.remove('bg-amber-400', 'bg-red-500');
+                timeBar.classList.add('bg-emerald-500');
+            }
+        }
+
+        /**
+         * Vytvoření částic pro vizuální efekty
+         */
+        function spawnParticles(col, row, color, count = 12) {
+            const cx = (col + 0.5) * tileSize;
+            const cy = (row + 0.5) * tileSize;
+            for (let i = 0; i < count; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const speed = Math.random() * 120 + 40;
+                particles.push({
+                    x: cx,
+                    y: cy,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed,
+                    life: 1.0,
+                    color
+                });
+            }
+        }
+
+        /**
+         * Pohyb žáby
+         */
+        function moveFrog(dx, dy, dir) {
+            if (gameState !== 'playing') return;
+
+            const newCol = frog.col + dx;
+            const newRow = frog.row + dy;
+
+            if (newCol >= 0 && newCol < COLS && newRow >= 0 && newRow < ROWS) {
+                frog.col = newCol;
+                frog.row = newRow;
+                frog.dir = dir;
+                frog.hopAnim = 1.0;
+                playSound('jump');
+
+                // Kontrola chycení mouchy
+                for (const fly of flies) {
+                    if (!fly.collected && fly.col === frog.col && fly.row === frog.row) {
+                        fly.collected = true;
+                        score += 50;
+                        playSound('fly');
+                        spawnParticles(frog.col, frog.row, '#facc15', 14);
+                        updateUI();
+                    }
+                }
+
+                // Kontrola dosažení cíle (dolní okraj - rybník)
+                if (frog.row === ROWS - 1) {
+                    handleLevelWin();
+                }
+            }
+        }
+
+        function handleLevelWin() {
+            playSound('win');
+            const timeBonus = Math.ceil(timeLeft) * 5;
+            score += 100 + timeBonus;
+            spawnParticles(frog.col, frog.row, '#34d399', 25);
+            level++;
+            gameState = 'levelClear';
+            updateUI();
+
+            // Krátká pauza a přechod na další úroveň
+            setTimeout(() => {
+                if (gameState === 'levelClear') {
+                    setupLevel();
+                    gameState = 'playing';
+                }
+            }, 900);
+        }
+
+        function handleCrash() {
+            playSound('hit');
+            spawnParticles(frog.col, frog.row, '#ef4444', 20);
+            lives--;
+            updateUI();
+
+            if (lives <= 0) {
+                gameState = 'gameover';
+                playSound('gameover');
+                overlayTitle.textContent = 'Konec hry!';
+                overlayDesc.innerHTML = `Dosáhl jsi <strong>Levelu ${level}</strong> a získal <strong>${score} bodů</strong>.`;
+                startBtn.textContent = 'Hrát znovu';
+                overlay.classList.remove('opacity-0', 'pointer-events-none');
+            } else {
+                // Návrat na horní okraj
+                resetFrog();
+                timeLeft = maxTime;
+            }
+        }
+
+        /**
+         * Hlavní aktualizace herní logiky
+         */
+        function update(dt) {
+            // Animace částic běží vždy
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.x += p.vx * dt;
+                p.y += p.vy * dt;
+                p.life -= dt * 2.2;
+                if (p.life <= 0) particles.splice(i, 1);
+            }
+
+            if (gameState !== 'playing') return;
+
+            // Odpočet času
+            timeLeft -= dt;
+            if (timeLeft <= 0) {
+                handleCrash();
+                return;
+            }
+            updateUI();
+
+            // Zmenšování animace skoku
+            if (frog.hopAnim > 0) {
+                frog.hopAnim = Math.max(0, frog.hopAnim - dt * 5);
+            }
+
+            // Pohyb aut a kontrola kolizí
+            for (const lane of lanes) {
+                if (lane.type !== 'road') continue;
+                for (const car of lane.cars) {
+                    car.x += car.speed * dt;
+                    // Zabalení auta na druhou stranu silnice
+                    if (car.speed > 0 && car.x > COLS + 0.5) {
+                        car.x = -car.width - 0.5;
+                    } else if (car.speed < 0 && car.x + car.width < -0.5) {
+                        car.x = COLS + 0.5;
+                    }
+
+                    // Kontrola kolize s žábou (mírná tolerance pro férový pocit)
+                    if (lane.row === frog.row) {
+                        const frogLeft = frog.col + 0.2;
+                        const frogRight = frog.col + 0.8;
+                        const carLeft = car.x + 0.08;
+                        const carRight = car.x + car.width - 0.08;
+
+                        if (frogRight > carLeft && frogLeft < carRight) {
+                            handleCrash();
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+
+        /**
+         * Vykreslení celé scény na canvas
+         */
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // 1. Vykreslení řádků (start, silnice, tráva, cíl)
+            for (const lane of lanes) {
+                const y = lane.row * tileSize;
+                if (lane.type === 'start' || lane.type === 'safe') {
+                    // Tráva
+                    ctx.fillStyle = lane.type === 'start' ? '#15803d' : '#166534';
+                    ctx.fillRect(0, y, canvas.width, tileSize);
+                    // Jemný vzor trávy
+                    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+                    for (let c = 0; c < COLS; c += 2) {
+                        ctx.fillRect(c * tileSize, y, tileSize, tileSize);
+                    }
+                } else if (lane.type === 'goal') {
+                    // Cílový rybník na dolním okraji
+                    ctx.fillStyle = '#0284c7';
+                    ctx.fillRect(0, y, canvas.width, tileSize);
+                    // Lekníny
+                    for (let c = 1; c < COLS; c += 2) {
+                        ctx.fillStyle = '#22c55e';
+                        ctx.beginPath();
+                        ctx.arc((c + 0.5) * tileSize, y + tileSize / 2, tileSize * 0.32, 0.2, Math.PI * 1.9);
+                        ctx.lineTo((c + 0.5) * tileSize, y + tileSize / 2);
+                        ctx.fill();
+                    }
+                } else if (lane.type === 'road') {
+                    // Asfaltová silnice
+                    ctx.fillStyle = '#334155';
+                    ctx.fillRect(0, y, canvas.width, tileSize);
+                    // Čárkovaná čára mezi pruhy
+                    ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+                    ctx.lineWidth = 2;
+                    ctx.setLineDash([tileSize * 0.35, tileSize * 0.35]);
+                    ctx.beginPath();
+                    ctx.moveTo(0, y + tileSize);
+                    ctx.lineTo(canvas.width, y + tileSize);
+                    ctx.stroke();
+                    ctx.setLineDash([]);
+                }
+            }
+
+            // 2. Vykreslení bonusových much
+            for (const fly of flies) {
+                if (fly.collected) continue;
+                const fx = (fly.col + 0.5) * tileSize;
+                const fy = (fly.row + 0.5) * tileSize;
+                ctx.font = `${Math.floor(tileSize * 0.55)}px serif`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('🪰', fx, fy + Math.sin(Date.now() / 150) * 3);
+            }
+
+            // 3. Vykreslení aut
+            for (const lane of lanes) {
+                if (lane.type !== 'road') continue;
+                const y = lane.row * tileSize;
+                for (const car of lane.cars) {
+                    const x = car.x * tileSize;
+                    const w = car.width * tileSize;
+                    const h = tileSize * 0.72;
+                    const cy = y + (tileSize - h) / 2;
+
+                    // Stín pod autem
+                    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+                    ctx.beginPath();
+                    ctx.roundRect(x + 2, cy + 4, w - 4, h, 8);
+                    ctx.fill();
+
+                    // Karoserie
+                    ctx.fillStyle = car.color.body;
+                    ctx.beginPath();
+                    ctx.roundRect(x + 2, cy, w - 4, h, 8);
+                    ctx.fill();
+
+                    // Střecha / Kabina
+                    ctx.fillStyle = car.color.roof;
+                    const roofMargin = car.isTruck ? w * 0.1 : w * 0.22;
+                    const roofWidth = car.isTruck ? w * 0.22 : w * 0.45;
+                    const roofX = car.speed > 0
+                        ? x + w - roofMargin - roofWidth
+                        : x + roofMargin;
+                    ctx.beginPath();
+                    ctx.roundRect(roofX, cy + h * 0.18, roofWidth, h * 0.64, 5);
+                    ctx.fill();
+
+                    // Světlomety
+                    ctx.fillStyle = '#fef08a';
+                    const lightX = car.speed > 0 ? x + w - 6 : x + 2;
+                    ctx.fillRect(lightX, cy + 5, 4, 6);
+                    ctx.fillRect(lightX, cy + h - 11, 4, 6);
+                }
+            }
+
+            // 4. Vykreslení žáby
+            drawFrog();
+
+            // 5. Vykreslení částic
+            for (const p of particles) {
+                ctx.globalAlpha = Math.max(0, p.life);
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.globalAlpha = 1;
+        }
+
+        function drawFrog() {
+            const cx = (frog.col + 0.5) * tileSize;
+            const cy = (frog.row + 0.5) * tileSize;
+            const scale = 1 + Math.sin(frog.hopAnim * Math.PI) * 0.25;
+
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.scale(scale, scale);
+
+            // Otočení podle směru pohybu
+            let angle = 0;
+            if (frog.dir === 'up') angle = Math.PI;
+            else if (frog.dir === 'left') angle = Math.PI / 2;
+            else if (frog.dir === 'right') angle = -Math.PI / 2;
+            ctx.rotate(angle);
+
+            const r = tileSize * 0.34;
+
+            // Zadní nohy
+            ctx.fillStyle = '#15803d';
+            ctx.beginPath();
+            ctx.ellipse(-r * 0.75, -r * 0.55, r * 0.35, r * 0.2, -0.5, 0, Math.PI * 2);
+            ctx.ellipse(r * 0.75, -r * 0.55, r * 0.35, r * 0.2, 0.5, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Tělo žáby
+            ctx.fillStyle = '#22c55e';
+            ctx.beginPath();
+            ctx.arc(0, 0, r, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Světlejší bříško/záda
+            ctx.fillStyle = '#4ade80';
+            ctx.beginPath();
+            ctx.ellipse(0, -r * 0.1, r * 0.55, r * 0.45, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Oči
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(-r * 0.42, r * 0.5, r * 0.28, 0, Math.PI * 2);
+            ctx.arc(r * 0.42, r * 0.5, r * 0.28, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = '#0f172a';
+            ctx.beginPath();
+            ctx.arc(-r * 0.42, r * 0.58, r * 0.13, 0, Math.PI * 2);
+            ctx.arc(r * 0.42, r * 0.58, r * 0.13, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.restore();
+        }
+
+        /**
+         * Herní smyčka
+         */
+        function gameLoop(timestamp) {
+            if (!lastTime) lastTime = timestamp;
+            const dt = Math.min(0.1, (timestamp - lastTime) / 1000); // Ochrana proti velkým skokům času
+            lastTime = timestamp;
+
+            update(dt);
+            draw();
+            animationFrameId = requestAnimationFrame(gameLoop);
+        }
+
+        /**
+         * Spuštění nové hry
+         */
+        function startGame() {
+            initAudio();
+            score = 0;
+            level = 1;
+            lives = 3;
+            setupLevel();
+            gameState = 'playing';
+            overlay.classList.add('opacity-0', 'pointer-events-none');
+            lastTime = performance.now();
+        }
+
+        startBtn.addEventListener('click', startGame);
+
+        // Ovládání klávesnicí
+        window.addEventListener('keydown', (e) => {
+            if (gameState !== 'playing') return;
+            switch (e.key) {
+                case 'ArrowUp':
+                case 'w':
+                case 'W':
+                    e.preventDefault();
+                    moveFrog(0, -1, 'up');
+                    break;
+                case 'ArrowDown':
+                case 's':
+                case 'S':
+                    e.preventDefault();
+                    moveFrog(0, 1, 'down');
+                    break;
+                case 'ArrowLeft':
+                case 'a':
+                case 'A':
+                    e.preventDefault();
+                    moveFrog(-1, 0, 'left');
+                    break;
+                case 'ArrowRight':
+                case 'd':
+                case 'D':
+                    e.preventDefault();
+                    moveFrog(1, 0, 'right');
+                    break;
+            }
+        });
+
+        // Ovládání dotykovými tlačítky
+        document.getElementById('btnUp').addEventListener('click', () => moveFrog(0, -1, 'up'));
+        document.getElementById('btnDown').addEventListener('click', () => moveFrog(0, 1, 'down'));
+        document.getElementById('btnLeft').addEventListener('click', () => moveFrog(-1, 0, 'left'));
+        document.getElementById('btnRight').addEventListener('click', () => moveFrog(1, 0, 'right'));
+
+        // Inicializace po načtení okna
+        window.onload = () => {
+            resizeCanvas();
+            setupLevel();
+            draw();
+            animationFrameId = requestAnimationFrame(gameLoop);
+        };
+    </script>
+</body>
+</html>
